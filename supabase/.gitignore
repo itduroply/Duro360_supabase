@@ -1,0 +1,14 @@
+# Supabase
+.branches
+.temp
+
+# server-only secrets for scripts/ (service role key) -- never commit
+.env
+
+# dotenvx
+.env.keys
+.env.local
+.env.*.local
+
+node_modules
+

@@ -1,0 +1,14 @@
+{
+  "name": "duro-portal-supabase",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone Supabase project (DB migrations + server-side admin scripts) for the Duro Portal dealer/admin login. Independent of the frontend app's own package.json.",
+  "scripts": {
+    "create:admin": "node scripts/createAdmin.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.4",
+    "dotenv": "^16.4.5"
+  }
+}
