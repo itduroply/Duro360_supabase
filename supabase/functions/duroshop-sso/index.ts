@@ -49,8 +49,13 @@ async function handle(request: Request): Promise<Response> {
   if (!caller) return json({ error: "Please sign in to Duro360 again." }, 401);
 
   const { data: profile } = await adminClient().from("profiles")
-    .select("email, role, status").eq("id", caller.id).maybeSingle();
+    .select("email, role, status, permissions").eq("id", caller.id).maybeSingle();
   if (!profile || profile.status !== "ACTIVE" || !EMPLOYEE_ROLES.includes(profile.role)) {
+    return json({ error: DENIED }, 403);
+  }
+  // DuroShop is assigned in Users: the Super Admin always has it, others only once given 'duroshop'.
+  const permissions = Array.isArray(profile.permissions) ? profile.permissions : [];
+  if (profile.role !== "SUPERADMIN" && !permissions.includes("duroshop")) {
     return json({ error: DENIED }, 403);
   }
   const email = String(profile.email ?? "").trim().toLowerCase();

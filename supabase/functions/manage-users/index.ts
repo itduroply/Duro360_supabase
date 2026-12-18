@@ -27,6 +27,7 @@ const ASSIGNABLE_PERMISSION_KEYS = [
   'expense',
   'visitingCard',
   'notifications',
+  'duroshop',
   'reports',
   'auditLogs',
   'simulator',
