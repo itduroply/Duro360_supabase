@@ -99,11 +99,15 @@ export async function moveDraftAttachments(
   return { ok: true, list };
 }
 
-// Adds a short-lived download link to each file.
+// PDFs and images open in the browser tab; other files (Word, Excel) download.
+const OPENS_IN_BROWSER = ["application/pdf", "image/jpeg", "image/png"];
+
+// Adds a short-lived link to each file.
 export async function signAttachments(admin: Admin, value: unknown) {
   const list = Array.isArray(value) ? (value as Attachment[]) : [];
   return await Promise.all(list.map(async (a) => {
-    const { data } = await admin.storage.from(BUCKET).createSignedUrl(a.path, 600, { download: a.name });
+    const options = OPENS_IN_BROWSER.includes(a.type) ? undefined : { download: a.name };
+    const { data } = await admin.storage.from(BUCKET).createSignedUrl(a.path, 600, options);
     return { name: a.name, size: a.size, type: a.type, url: data?.signedUrl ?? null };
   }));
 }

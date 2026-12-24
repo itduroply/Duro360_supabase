@@ -1,4 +1,5 @@
 import { authenticatedUser, serveWithCors, adminClient, json } from "../_shared/credit/auth.ts";
+import { signAttachments } from "../_shared/credit/attachments.ts";
 
 serveWithCors(async (request) => {
   const caller = await authenticatedUser(request); if (!caller) return json({ error: "Unauthorized" }, 401);
@@ -26,9 +27,15 @@ serveWithCors(async (request) => {
 
   const reqIds = [...new Set(actions.map((a) => a.requisitionId))];
   const employeeIds = [...new Set(actions.map((a) => a.requesterId))];
-  const { data: requisitions } = reqIds.length ? await admin.from("requisition").select("requisition_id, form_data").in("requisition_id", reqIds) : { data: [] };
+  // The full request goes with each row, so a decided request opens in the
+  // same read-only window as a pending one.
+  const { data: requisitions } = reqIds.length ? await admin.from("requisition").select("requisition_id, form_data, status, approval_stage, total_levels, created_at").in("requisition_id", reqIds) : { data: [] };
   const { data: employees } = employeeIds.length ? await admin.from("employee_profile").select("employee_id, employee_name").in("employee_id", employeeIds) : { data: [] };
   const forms = new Map((requisitions ?? []).map((r) => [r.requisition_id, r.form_data]));
+  const reqRows = new Map((requisitions ?? []).map((r) => [r.requisition_id, r]));
+  const files = new Map<string, Awaited<ReturnType<typeof signAttachments>>>();
+  for (const r of requisitions ?? []) if (r.form_data?.attachments?.length) files.set(r.requisition_id, await signAttachments(admin, r.form_data.attachments));
+  const cap = (s: unknown) => (typeof s === "string" && s ? s[0].toUpperCase() + s.slice(1) : s);
   const names = new Map((employees ?? []).map((e) => [e.employee_id, e.employee_name]));
 
   return json({
@@ -39,6 +46,12 @@ serveWithCors(async (request) => {
       reason: a.reason,
       requesterName: names.get(a.requesterId) ?? "—",
       ...(forms.get(a.requisitionId) ?? {}),
+      requisitionId: a.requisitionId,
+      attachments: files.get(a.requisitionId) ?? [],
+      status: cap(reqRows.get(a.requisitionId)?.status) ?? null,
+      approvalStage: reqRows.get(a.requisitionId)?.approval_stage ?? 1,
+      totalLevels: reqRows.get(a.requisitionId)?.total_levels ?? 1,
+      sentAt: reqRows.get(a.requisitionId)?.created_at ?? null,
     })),
   });
 });

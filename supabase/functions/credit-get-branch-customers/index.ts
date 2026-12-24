@@ -86,11 +86,11 @@ serveWithCors(async (request) => {
   const [directoryResult, outstandingResult] = await Promise.all([
     admin
       .from("dealer_directory")
-      .select("customer_code, customer_name, credit_limit")
+      .select("customer_code, customer_name, credit_limit, credit_days")
       .ilike("selling_branch", assignedBranch.name),
     admin
       .from("dealer_outstanding")
-      .select("customer_code, customer_name, credit_limit, credit_days, document_date, balance_due")
+      .select("customer_code, customer_name, credit_limit, document_date, balance_due")
       .ilike("selling_branch", assignedBranch.name),
   ]);
   if (directoryResult.error) return json({ error: directoryResult.error.message }, 500);
@@ -125,9 +125,10 @@ serveWithCors(async (request) => {
     ageingByCode.set(code, ageing);
   }
 
-  // A dealer with open bills takes its figures from the newest open document.
-  // A dealer with no open bill takes its limit from dealer_directory, has no
-  // credit days, and has zero in every ageing bucket.
+  // A dealer with open bills takes its limit from the newest open document.
+  // A dealer with no open bill takes its limit from dealer_directory and has
+  // zero in every ageing bucket. Credit days always come from dealer_directory
+  // (customer_master term_code -> payment_terms.days); a dealer missing there has none.
   type Customer = { code: string; name: string | null; creditLimit: unknown; creditDays: unknown; ageing: number[] };
   const byCode = new Map<string, Customer>();
   for (const row of directoryResult.data ?? []) {
@@ -138,7 +139,7 @@ serveWithCors(async (request) => {
       code,
       name: row.customer_name ?? open?.customer_name ?? null,
       creditLimit: open?.credit_limit ?? row.credit_limit,
-      creditDays: open ? open.credit_days : null,
+      creditDays: row.credit_days ?? null,
       ageing: ageingByCode.get(code) ?? new Array(AGEING_LIMITS.length + 1).fill(0),
     });
   }
@@ -149,7 +150,7 @@ serveWithCors(async (request) => {
       code,
       name: open.customer_name,
       creditLimit: open.credit_limit,
-      creditDays: open.credit_days,
+      creditDays: null,
       ageing: ageingByCode.get(code)!,
     });
   }

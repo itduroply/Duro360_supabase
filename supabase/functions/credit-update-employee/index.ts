@@ -16,7 +16,7 @@ type UpdateEmployeeBody = {
   employeeCode?: string;
   employeeName?: string;
   mobileNo?: string;
-  roleName?: "Requester" | "Approver" | "EDP";
+  roleName?: "Requester" | "Approver" | "EDP" | "Godown";
   departmentId?: number | null;
   designationId?: number | null;
   branchId?: string | null;

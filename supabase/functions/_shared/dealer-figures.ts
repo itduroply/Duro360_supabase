@@ -1,7 +1,8 @@
 // Dealer figures used to prefill forms: credit limit and days, ageing buckets,
 // total outstanding, and business of this and the last financial year.
 // Same method as credit-get-branch-customers and credit-get-customer-performance
-// (Dealer Unlocking). Reads dealer_outstanding, dealer_sales and dealer_sales_history.
+// (Dealer Unlocking). Reads dealer_outstanding, dealer_sales and dealer_sales_history;
+// credit days from dealer_directory only.
 // deno-lint-ignore no-explicit-any
 type Admin = any;
 
@@ -53,9 +54,14 @@ export async function businessOfYear(admin: Admin, code: string, startYear: numb
 }
 
 export async function dealerFigures(admin: Admin, code: string) {
-  const { data: rows, error } = await admin.from("dealer_outstanding")
-    .select("document_date, balance_due, credit_limit, credit_days, as_on_date").eq("customer_code", code);
+  // Credit days come only from dealer_directory (customer_master term_code -> payment_terms.days).
+  const [{ data: rows, error }, { data: directory, error: directoryError }] = await Promise.all([
+    admin.from("dealer_outstanding")
+      .select("document_date, balance_due, credit_limit, as_on_date").eq("customer_code", code),
+    admin.from("dealer_directory").select("credit_days").eq("customer_code", code).maybeSingle(),
+  ]);
   if (error) throw new Error(`dealer_outstanding: ${error.message}`);
+  if (directoryError) throw new Error(`dealer_directory: ${directoryError.message}`);
 
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
@@ -72,7 +78,7 @@ export async function dealerFigures(admin: Admin, code: string) {
   ]);
   return {
     creditLimit: latest ? latest.credit_limit : null,
-    creditDays: latest ? latest.credit_days : null,
+    creditDays: directory?.credit_days ?? null,
     ageing,
     totalOutstanding: ageing.reduce((a, b) => a + b, 0),
     asOnDate: latest ? latest.as_on_date : null,

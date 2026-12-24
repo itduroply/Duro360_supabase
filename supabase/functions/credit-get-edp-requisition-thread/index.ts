@@ -11,7 +11,7 @@ serveWithCors(async (request) => {
   const { data: profile } = await admin.from("employee_profile").select("employee_id, role_id, is_active").eq("auth_user_id", caller.id).maybeSingle();
   if (!profile?.is_active) return json({ error: "Profile not found." }, 404);
   const { data: role } = await admin.from("mst_role").select("role_name, is_active").eq("role_id", profile.role_id).maybeSingle();
-  if (!role?.is_active || role.role_name !== "EDP") return json({ error: "Only EDP users can view this conversation." }, 403);
+  if (!role?.is_active || !["EDP", "Godown"].includes(role.role_name)) return json({ error: "Only EDP and Godown users can view this conversation." }, 403);
 
   const { requisitionId } = await request.json() as { requisitionId?: string };
   if (!requisitionId) return json({ error: "requisitionId is required." }, 400);

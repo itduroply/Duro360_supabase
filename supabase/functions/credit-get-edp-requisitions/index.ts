@@ -1,6 +1,6 @@
 import { authenticatedUser, serveWithCors, adminClient, json } from "../_shared/credit/auth.ts";
 
-// Read-only oversight list for the EDP role: every requisition, whoever raised
+// Read-only oversight list for the EDP and Godown roles: every requisition, whoever raised
 // it, with its current approver, final decision and conversation size. Nothing
 // here writes to the database.
 serveWithCors(async (request) => {
@@ -9,7 +9,7 @@ serveWithCors(async (request) => {
   const { data: profile } = await admin.from("employee_profile").select("employee_id, role_id, is_active").eq("auth_user_id", caller.id).maybeSingle();
   if (!profile?.is_active) return json({ error: "Profile not found." }, 404);
   const { data: role } = await admin.from("mst_role").select("role_name, is_active").eq("role_id", profile.role_id).maybeSingle();
-  if (!role?.is_active || role.role_name !== "EDP") return json({ error: "Only EDP users can view this list." }, 403);
+  if (!role?.is_active || !["EDP", "Godown"].includes(role.role_name)) return json({ error: "Only EDP and Godown users can view this list." }, 403);
 
   const { data: rows, error } = await admin.from("requisition")
     .select("requisition_id, requester_employee_id, assigned_to_employee_id, status, approval_stage, total_levels, form_data, created_at, updated_at")

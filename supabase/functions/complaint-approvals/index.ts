@@ -4,8 +4,9 @@
 // complaint_set_route() sends a filed complaint to the Complaint Coordinator,
 // and complaint_decide() records every decision and moves the complaint on:
 //   Coordinator -> reporting manager (adds remarks; may change the complaint value)
-//   -> factory team (complaint value above Rs 50,000 only; a factory rejection closes it)
-//   -> level approver (level 2, 3 or 4 by complaint value)
+//   -> by the band for the value (migration 20261223120000):
+//        band L2: L2 (L1's own manager)        band L3: any one L3 approver
+//        band L4: factory team, then any one L4 approver
 //   -> accounts team (CN copy, then the complaint is closed).
 // This function checks who is calling and calls those. It sends three mails (_shared/complaints/notify.ts):
 //   filed -> Coordinator (Cc later approvers); Coordinator approves -> reporting manager
@@ -17,9 +18,11 @@
 //                   criteria (optional, level 1 only: rejection criteria codes, which force a rejection),
 //                   amount (optional: the approver's changed complaint value),
 //                   cnPath and cnNumber (accounts) }
-//   settings      Super Admin: approval bands, accounts team, factory team and Complaint Coordinators.
-//   save_settings Super Admin: { bands: [{minAmount, maxAmount, managerLevel}],
-//                 memberIds: [profile id], coordinatorIds: [profile id], factoryIds: [profile id] }
+//   settings      Super Admin: approval bands, accounts team, factory team, Complaint Coordinators,
+//                 L3 and L4 approvers.
+//   save_settings Super Admin: { bands: [{minAmount, maxAmount, managerLevel (2, 3 or 4)}],
+//                 memberIds: [profile id], coordinatorIds: [profile id], factoryIds: [profile id],
+//                 level3Ids: [profile id], level4Ids: [profile id] }
 
 import { adminClient, authenticatedUser, json, serveWithCors } from "../_shared/credit/auth.ts";
 import { notifyClosed, notifyCoordinatorApproved, notifyFiled } from "../_shared/complaints/notify.ts";
@@ -122,10 +125,16 @@ serveWithCors(async (request) => {
           mail = await notifyClosed(admin, complaintId, result.actorName, reason, cnNumber);
         }
 
+        // L2 is one person; L3 / L4 read like "L3 (Dippaman Samanta, Jayanth R)".
+        let nextName = "";
+        if (result.status === "PENDING_LEVEL") {
+          const { data: next } = await admin.from("complaints").select("current_approver_name").eq("id", complaintId).maybeSingle();
+          nextName = next?.current_approver_name ?? "";
+        }
         const message = result.status === "PENDING_MANAGER"
           ? "Review completed. The complaint now goes to the reporting manager."
           : result.status === "PENDING_LEVEL"
-            ? "Approved. The complaint now goes to the manager who approves this complaint value."
+            ? `Approved. The complaint now goes to ${nextName || "the next approver"}.`
             : result.status === "PENDING_FACTORY"
               ? "Approved. The complaint now goes to the factory team."
               : result.status === "PENDING_ACCOUNTS"
@@ -138,17 +147,21 @@ serveWithCors(async (request) => {
 
       case "settings": {
         if (!isSuperAdmin) return json({ error: "Only a Super Admin can view the approval settings." }, 403);
-        const [{ data: bands }, members, coordinators, factory] = await Promise.all([
+        const [{ data: bands }, members, coordinators, factory, level3, level4] = await Promise.all([
           admin.from("complaint_approval_band").select("id, min_amount, max_amount, manager_level, is_active").eq("is_active", true).order("min_amount"),
           teamMembersWithCodes(admin, "complaint_accounts_member"),
           teamMembersWithCodes(admin, "complaint_coordinator_member"),
           teamMembersWithCodes(admin, "complaint_factory_member"),
+          levelMembers(admin, "L3"),
+          levelMembers(admin, "L4"),
         ]);
         return json({
           bands: (bands ?? []).map((b) => ({ id: b.id, minAmount: Number(b.min_amount), maxAmount: b.max_amount === null ? null : Number(b.max_amount), managerLevel: b.manager_level })),
           members,
           coordinators,
           factory,
+          level3,
+          level4,
         });
       }
 
@@ -158,6 +171,8 @@ serveWithCors(async (request) => {
         const memberIds = Array.isArray(payload.memberIds) ? (payload.memberIds as unknown[]).map(String) : null;
         const coordinatorIds = Array.isArray(payload.coordinatorIds) ? (payload.coordinatorIds as unknown[]).map(String) : null;
         const factoryIds = Array.isArray(payload.factoryIds) ? (payload.factoryIds as unknown[]).map(String) : null;
+        const level3Ids = Array.isArray(payload.level3Ids) ? (payload.level3Ids as unknown[]).map(String) : null;
+        const level4Ids = Array.isArray(payload.level4Ids) ? (payload.level4Ids as unknown[]).map(String) : null;
 
         if (bands) {
           const clean = bands.map((b, i) => {
@@ -167,7 +182,7 @@ serveWithCors(async (request) => {
             const level = Number(b.managerLevel);
             if (!Number.isFinite(min) || min < 0) throw new Error(`Band ${i + 1}: enter a valid from amount.`);
             if (max !== null && (!Number.isFinite(max) || max < min)) throw new Error(`Band ${i + 1}: the to amount must be above the from amount, or empty for no limit.`);
-            if (!Number.isInteger(level) || level < 1 || level > 10) throw new Error(`Band ${i + 1}: the manager level must be a whole number from 1 to 10.`);
+            if (![2, 3, 4].includes(level)) throw new Error(`Band ${i + 1}: choose L2, L3 or L4 as the approver.`);
             return { min_amount: min, max_amount: max, manager_level: level };
           });
           if (clean.length === 0) throw new Error("Keep at least one band.");
@@ -193,6 +208,22 @@ serveWithCors(async (request) => {
         await saveTeam(memberIds, "complaint_accounts_member", "accounts team member");
         await saveTeam(coordinatorIds, "complaint_coordinator_member", "Complaint Coordinator");
         await saveTeam(factoryIds, "complaint_factory_member", "factory team member");
+
+        // L3 / L4 approvers: the rows of one level are replaced.
+        const saveLevel = async (ids: string[] | null, level: "L3" | "L4") => {
+          if (!ids) return;
+          const { data: people } = ids.length ? await admin.from("profiles").select("id, role").in("id", ids) : { data: [] };
+          const valid = new Set((people ?? []).filter((p) => p.role === "ADMIN" || p.role === "SUPERADMIN").map((p) => p.id));
+          if (ids.some((id) => !valid.has(id))) throw new Error(`Every ${level} approver must be an Admin or Employee login.`);
+          const { error: clearError } = await admin.from("complaint_route_level_member").delete().eq("level", level);
+          if (clearError) throw clearError;
+          if (ids.length) {
+            const { error: addError } = await admin.from("complaint_route_level_member").insert(ids.map((profile_id) => ({ level, profile_id })));
+            if (addError) throw addError;
+          }
+        };
+        await saveLevel(level3Ids, "L3");
+        await saveLevel(level4Ids, "L4");
         return json({ message: "Approval settings saved." });
       }
 
@@ -207,6 +238,15 @@ serveWithCors(async (request) => {
 
 async function teamMembersWithCodes(admin: Admin, table: TeamTable) {
   const { data: rows } = await admin.from(table).select("profile_id");
+  const ids = (rows ?? []).map((r: { profile_id: string }) => r.profile_id);
+  if (ids.length === 0) return [];
+  const { data: people } = await admin.from("profiles").select("id, name, email, employee_id, status").in("id", ids);
+  return (people ?? []).map((p) => ({ id: p.id, name: p.name, email: p.email, employeeId: p.employee_id, active: p.status === "ACTIVE" }));
+}
+
+// The L3 or L4 approvers, in the same shape as a team.
+async function levelMembers(admin: Admin, level: "L3" | "L4") {
+  const { data: rows } = await admin.from("complaint_route_level_member").select("profile_id").eq("level", level).eq("is_active", true);
   const ids = (rows ?? []).map((r: { profile_id: string }) => r.profile_id);
   if (ids.length === 0) return [];
   const { data: people } = await admin.from("profiles").select("id, name, email, employee_id, status").in("id", ids);
