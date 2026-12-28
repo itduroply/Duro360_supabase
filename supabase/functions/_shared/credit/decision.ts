@@ -15,6 +15,7 @@ import { type Person } from "./permanentApprovers.ts";
 import { type Attachment } from "./attachments.ts";
 import { mailContext } from "./notify.ts";
 import { sendApprovalCopies } from "./approverCopies.ts";
+import { sendApprovalWhatsApp } from "./whatsapp.ts";
 
 type Admin = ReturnType<typeof adminClient>;
 
@@ -167,6 +168,19 @@ export async function notifyNextLevel(
   // Every other approver of the request is copied, except the people this
   // mail is addressed to: they each get their own copy.
   const context = await mailContext(admin, req, null, [...formFiles, ...lastFiles], forwarded.next.map((p) => p.id));
+  // The next level also gets the WhatsApp message with Approve / Reject
+  // buttons. It is best effort: sendApprovalWhatsApp catches its own errors
+  // and writes whatsapp_message_log, and it never changes the mail result.
+  const { data: mobiles } = await admin.from("employee_profile")
+    .select("employee_id, mobile_no").in("employee_id", forwarded.next.map((p) => p.id));
+  const mobileOf = new Map<number, string | null>((mobiles ?? []).map((m: { employee_id: number; mobile_no: string | null }) => [m.employee_id, m.mobile_no]));
+  const whatsappSends = Promise.all(forwarded.next.map((person) => sendApprovalWhatsApp(admin, {
+    requisitionId: req.requisition_id,
+    approverEmployeeId: person.id,
+    approverName: person.name,
+    approverMobile: mobileOf.get(person.id) ?? null,
+    formData: req.form_data ?? {},
+  })));
   const results = await Promise.all(forwarded.next.map(async (person) => {
     try {
       const token = await createApprovalToken({ requisitionId: req.requisition_id, approverEmployeeId: person.id });
@@ -196,6 +210,7 @@ export async function notifyNextLevel(
       return { notified: false, error: String((err as Error)?.message ?? err) };
     }
   }));
+  await whatsappSends;
   return {
     notified: results.some((r) => r.notified),
     error: results.find((r) => r.error)?.error,

@@ -57,7 +57,7 @@ serveWithCors(async (request) => {
     }
     const problem = await checkLevels(admin, levels);
     if (problem) return json({ error: `A Permanent request cannot be sent. ${problem} Please contact the administrator.` }, 400);
-    const { data: people } = await admin.from("employee_profile").select("employee_id, employee_name, email").in("employee_id", levels[0].approverIds);
+    const { data: people } = await admin.from("employee_profile").select("employee_id, employee_name, email, mobile_no").in("employee_id", levels[0].approverIds);
     approvers = people ?? [];
 
     const days = Number(String(formData.averagePaymentDays ?? "").replace(/,/g, ""));
@@ -247,15 +247,18 @@ serveWithCors(async (request) => {
     emailError: mails.find((m) => m.emailError)?.emailError,
   };
 
-  // WhatsApp is the third channel. The template is written for Temporary
-  // requests, so a Permanent request does not use it. It never fails the submit:
+  // WhatsApp is the third channel. Temporary and Permanent requests each have
+  // their own template; for a Permanent request only level 1 is messaged here,
+  // and each next level is messaged when the level before approves (see
+  // notifyNextLevel in decision.ts). It never fails the submit:
   // sendApprovalWhatsApp catches its own errors and writes whatsapp_message_log.
   let whatsapp: { whatsappNotified: boolean; whatsappError?: string } | Record<string, never> = {};
   // An edit emails the approvers again but sends no new WhatsApp message.
-  if (!isPermanent && !existing) {
+  if (!existing) {
     const results = await Promise.all(approvers.map((approver) => sendApprovalWhatsApp(admin, {
       requisitionId,
       approverEmployeeId: approver.employee_id,
+      approverName: approver.employee_name,
       approverMobile: approver.mobile_no ?? null,
       formData,
     })));

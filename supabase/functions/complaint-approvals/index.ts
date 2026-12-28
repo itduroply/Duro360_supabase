@@ -8,9 +8,9 @@
 //        band L2: L2 (L1's own manager)        band L3: any one L3 approver
 //        band L4: factory team, then any one L4 approver
 //   -> accounts team (CN copy, then the complaint is closed).
-// This function checks who is calling and calls those. It sends three mails (_shared/complaints/notify.ts):
-//   filed -> Coordinator (Cc later approvers); Coordinator approves -> reporting manager
-//   (Cc filer and level approver); accounts closes -> filer (Cc everyone who took part).
+// This function checks who is calling and calls those. It sends a mail at every step
+// (_shared/complaints/notify.ts): whoever acts next is in To (the filer when it is closed or
+// rejected), everyone else on the route in Cc, duro360@duroply.com in Bcc.
 //
 // Actions (POST { action, payload }):
 //   notify_filed  { complaintNo }  returns who a complaint just filed by the caller waits on. No mail.
@@ -25,7 +25,7 @@
 //                 level3Ids: [profile id], level4Ids: [profile id] }
 
 import { adminClient, authenticatedUser, json, serveWithCors } from "../_shared/credit/auth.ts";
-import { notifyClosed, notifyCoordinatorApproved, notifyFiled } from "../_shared/complaints/notify.ts";
+import { notifyDecision, notifyFiled } from "../_shared/complaints/notify.ts";
 
 type Admin = ReturnType<typeof adminClient>;
 type TeamTable = "complaint_accounts_member" | "complaint_coordinator_member" | "complaint_factory_member";
@@ -116,14 +116,9 @@ serveWithCors(async (request) => {
           await admin.from("complaints").update({ cn_date: cnDate, cn_value: cnValue }).eq("id", complaintId);
         }
 
-        // Mails: the Coordinator approved -> the reporting manager; accounts closed it -> everyone.
+        // Mail at every step: whoever acts next, or the filer when closed or rejected.
         // Best effort: a mail that fails never undoes the decision.
-        let mail = null;
-        if (decision === "APPROVED" && result.stage === "COORDINATOR" && result.status === "PENDING_MANAGER") {
-          mail = await notifyCoordinatorApproved(admin, complaintId, result.actorName, reason);
-        } else if (result.status === "CLOSED" && result.decision === "APPROVED") {
-          mail = await notifyClosed(admin, complaintId, result.actorName, reason, cnNumber);
-        }
+        const mail = await notifyDecision(admin, complaintId, result, result.reason ?? reason ?? null, cnNumber);
 
         // L2 is one person; L3 / L4 read like "L3 (Dippaman Samanta, Jayanth R)".
         let nextName = "";

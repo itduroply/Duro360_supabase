@@ -18,7 +18,8 @@ const ASSIGNABLE_PERMISSION_KEYS = [
   'outstanding',
   'schemes',
   'dealerUnlocking',
-  'customerRequisition',
+  'cvrCustomer', // Customer Requisition page (was 'customerRequisition' for both)
+  'cvrVendor', // Vendor Requisition page
   'itPeripherals',
   'warranty',
   'documents',
