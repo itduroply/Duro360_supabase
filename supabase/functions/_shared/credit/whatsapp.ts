@@ -147,6 +147,8 @@ export async function sendApprovalWhatsApp(admin: Admin, input: {
   approverName?: string;
   approverMobile: string | null;
   formData: Record<string, unknown>;
+  // Test only (whatsapp-test-send): true or false overrides KIT19_BUTTON_PAYLOADS.
+  buttons?: boolean;
 }): Promise<WhatsAppOutcome> {
   const permanent = input.formData.requestType === "Permanent";
   const template = permanent
@@ -193,7 +195,7 @@ export async function sendApprovalWhatsApp(admin: Admin, input: {
     // With the switch on, first try with the button payloads. If Kit19 refuses
     // that, send once more without them, so the approver still gets the message
     // and can act in the portal or by email.
-    const usePayloads = Deno.env.get("KIT19_BUTTON_PAYLOADS") === "on";
+    const usePayloads = input.buttons ?? Deno.env.get("KIT19_BUTTON_PAYLOADS") === "on";
     let attempt = await postToKit19(buildBody(usePayloads ? [bodyComponent, ...buttonComponents(code)] : [bodyComponent]));
     let withButtons = usePayloads;
     if (!attempt.ok && usePayloads) {

@@ -260,7 +260,16 @@ export async function sendMail(to: string, subject: string, text: string, html: 
   // Own SMTP secrets win; otherwise use the App Launcher relay.
   if (!hasSmtp()) return await sendViaRelay(to, subject, text, html, { cc, bcc, attachments });
 
-  const conn = await Deno.connectTls({ hostname: SMTP_HOST, port: SMTP_PORT });
+  // Port 465 speaks TLS from the first byte (implicit TLS). Port 587 opens in
+  // plain text and upgrades with STARTTLS before AUTH. SMTP_STARTTLS=true forces
+  // the STARTTLS path on any port; by default 587 uses it and every other port
+  // uses implicit TLS. connectTls on a STARTTLS-only port never completes its
+  // handshake and times out, so this branch is what lets the project move
+  // between a 465 server and a 587 one without touching the code again.
+  const useStartTls = (Deno.env.get("SMTP_STARTTLS") ?? "").toLowerCase() === "true" || SMTP_PORT === 587;
+  let conn: Deno.Conn = useStartTls
+    ? await Deno.connect({ hostname: SMTP_HOST, port: SMTP_PORT })
+    : await Deno.connectTls({ hostname: SMTP_HOST, port: SMTP_PORT });
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
 
@@ -316,6 +325,13 @@ export async function sendMail(to: string, subject: string, text: string, html: 
   try {
     await read(); // 220 greeting
     await cmd(`EHLO ${SMTP_HOST}`, ["250"]);
+    if (useStartTls) {
+      await cmd("STARTTLS", ["220"]);
+      // The upgrade replaces the socket; the plain conn must not be used again.
+      conn = await Deno.startTls(conn as Deno.TcpConn, { hostname: SMTP_HOST });
+      // TLS resets the SMTP session, so EHLO has to be sent again before AUTH.
+      await cmd(`EHLO ${SMTP_HOST}`, ["250"]);
+    }
     await cmd("AUTH LOGIN", ["334"]);
     await cmd(b64(SMTP_USER), ["334"]);
     await cmd(b64(SMTP_PASS), ["235"]);

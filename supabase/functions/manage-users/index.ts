@@ -212,7 +212,8 @@ async function createDealerLogin(
     name: dealer.customer_name,
     email: dealerLoginEmail(code),
     mobile: dealer.mobile_no,
-    password,
+    // Default Dealer password is its own code followed by @123, e.g. C30001@123.
+    password: password || `${code}@123`,
     dealerCode: code,
   });
   return result.ok
