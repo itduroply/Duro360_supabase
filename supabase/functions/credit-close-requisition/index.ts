@@ -1,4 +1,5 @@
 import { authenticatedUser, serveWithCors, adminClient, json } from "../_shared/credit/auth.ts";
+import { creditProfile, hasAnyRole } from "../_shared/credit/roles.ts";
 
 // EDP closes a request after the last Approver approved it. The closure is a
 // separate record. The requisition itself is not changed.
@@ -6,10 +7,10 @@ serveWithCors(async (request) => {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const caller = await authenticatedUser(request); if (!caller) return json({ error: "Unauthorized" }, 401);
   const admin = adminClient();
-  const { data: profile } = await admin.from("employee_profile").select("employee_id, role_id, is_active").eq("auth_user_id", caller.id).maybeSingle();
+  // Main or extra role EDP (see _shared/credit/roles.ts).
+  const profile = await creditProfile(admin, caller.id);
   if (!profile?.is_active) return json({ error: "Profile not found." }, 404);
-  const { data: role } = await admin.from("mst_role").select("role_name, is_active").eq("role_id", profile.role_id).maybeSingle();
-  if (!role?.is_active || role.role_name !== "EDP") return json({ error: "Only EDP users can close a request." }, 403);
+  if (!hasAnyRole(profile, ["EDP"])) return json({ error: "Only EDP users can close a request." }, 403);
 
   const { requisitionId, remark } = await request.json() as { requisitionId?: string; remark?: string };
   if (!requisitionId) return json({ error: "requisitionId is required." }, 400);

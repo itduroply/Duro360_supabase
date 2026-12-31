@@ -1,4 +1,5 @@
 import { authenticatedUser, serveWithCors, adminClient, json } from "../_shared/credit/auth.ts";
+import { creditProfile, hasAnyRole } from "../_shared/credit/roles.ts";
 import { signAttachments } from "../_shared/credit/attachments.ts";
 
 // Full read-only timeline of one requisition for the EDP role: when it was
@@ -8,10 +9,10 @@ serveWithCors(async (request) => {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const caller = await authenticatedUser(request); if (!caller) return json({ error: "Unauthorized" }, 401);
   const admin = adminClient();
-  const { data: profile } = await admin.from("employee_profile").select("employee_id, role_id, is_active").eq("auth_user_id", caller.id).maybeSingle();
+  // Main or extra role EDP or Godown (see _shared/credit/roles.ts).
+  const profile = await creditProfile(admin, caller.id);
   if (!profile?.is_active) return json({ error: "Profile not found." }, 404);
-  const { data: role } = await admin.from("mst_role").select("role_name, is_active").eq("role_id", profile.role_id).maybeSingle();
-  if (!role?.is_active || !["EDP", "Godown"].includes(role.role_name)) return json({ error: "Only EDP and Godown users can view this conversation." }, 403);
+  if (!hasAnyRole(profile, ["EDP", "Godown"])) return json({ error: "Only EDP and Godown users can view this conversation." }, 403);
 
   const { requisitionId } = await request.json() as { requisitionId?: string };
   if (!requisitionId) return json({ error: "requisitionId is required." }, 400);

@@ -1,4 +1,5 @@
 import { authenticatedUser, serveWithCors, adminClient, json } from "../_shared/credit/auth.ts";
+import { creditProfile, hasAnyRole } from "../_shared/credit/roles.ts";
 
 // Read-only oversight list for the EDP and Godown roles: every requisition, whoever raised
 // it, with its current approver, final decision and conversation size. Nothing
@@ -6,10 +7,10 @@ import { authenticatedUser, serveWithCors, adminClient, json } from "../_shared/
 serveWithCors(async (request) => {
   const caller = await authenticatedUser(request); if (!caller) return json({ error: "Unauthorized" }, 401);
   const admin = adminClient();
-  const { data: profile } = await admin.from("employee_profile").select("employee_id, role_id, is_active").eq("auth_user_id", caller.id).maybeSingle();
+  // Main or extra role EDP or Godown (see _shared/credit/roles.ts).
+  const profile = await creditProfile(admin, caller.id);
   if (!profile?.is_active) return json({ error: "Profile not found." }, 404);
-  const { data: role } = await admin.from("mst_role").select("role_name, is_active").eq("role_id", profile.role_id).maybeSingle();
-  if (!role?.is_active || !["EDP", "Godown"].includes(role.role_name)) return json({ error: "Only EDP and Godown users can view this list." }, 403);
+  if (!hasAnyRole(profile, ["EDP", "Godown"])) return json({ error: "Only EDP and Godown users can view this list." }, 403);
 
   const { data: rows, error } = await admin.from("requisition")
     .select("requisition_id, requester_employee_id, assigned_to_employee_id, status, approval_stage, total_levels, form_data, created_at, updated_at")
