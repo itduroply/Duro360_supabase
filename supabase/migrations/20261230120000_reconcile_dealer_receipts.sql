@@ -112,7 +112,8 @@ $$;
 -- security definer reads Vault: only the database owner (pg_cron) may run it.
 revoke all on function public.reconcile_receipts(integer) from public, anon, authenticated;
 
--- App Launcher reloads receipts by about 11:15 IST (05:45 UTC). Run at
--- 07:20 UTC (12:50 IST): after the reload, and after sync_receipts()
--- (every 15 minutes) has picked up the new rows. pg_cron uses UTC.
-select cron.schedule('reconcile-receipts', '20 7 * * *', $$select public.reconcile_receipts()$$);
+-- App Launcher reloads receipts once a day, at a time that varies. Run 4
+-- minutes after every sync_receipts() run (11,26,41,56), so old copies are
+-- gone within 15 minutes of a reload. One run is about 14 id-only GETs.
+-- pg_cron uses UTC.
+select cron.schedule('reconcile-receipts', '0,15,30,45 * * * *', $$select public.reconcile_receipts()$$);
