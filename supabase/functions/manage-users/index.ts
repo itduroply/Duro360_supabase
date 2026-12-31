@@ -44,7 +44,9 @@ const DEFAULT_PASSWORD = 'Test@123';
 const DEALER_LOGIN_DOMAIN = 'dealers.duroply.local';
 
 const EMPLOYEE_LOGIN_DOMAIN = 'employees.duroply.local';
-const EMPLOYEE_DEFAULT_PASSWORD = 'Duroply@123';
+// New Employees log in with their work email and this password, and must set their own on first
+// login (app_metadata.must_change_password; see functions/employee-change-password).
+const EMPLOYEE_DEFAULT_PASSWORD = 'Duro@123';
 const EMPLOYEE_ID_PATTERN = /^[A-Z0-9._-]+$/;
 
 function normalizeEmployeeId(id: unknown) {
@@ -252,6 +254,10 @@ async function createEmployeeLogin(
     branchId: branchId ?? null,
     reportingManager: String(reportingManager ?? '').trim() || null,
   });
+  if (result.ok) {
+    const { error: flagError } = await admin.auth.admin.updateUserById(result.id, { app_metadata: { must_change_password: true } });
+    if (flagError) console.error('[manage-users] could not set must_change_password:', flagError.message);
+  }
   return { ...result, employeeId: id };
 }
 

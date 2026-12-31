@@ -433,3 +433,12 @@ verify_jwt = true
 # The login page calls this before anyone is signed in (email + OTP login).
 [functions.employee-login-otp]
 verify_jwt = false
+
+# The login page calls this before anyone is signed in (email + password login):
+# it turns the work email into the internal login address.
+[functions.employee-login-email]
+verify_jwt = false
+
+# A signed-in Employee sets their own password (first login after Duro@123).
+[functions.employee-change-password]
+verify_jwt = true
