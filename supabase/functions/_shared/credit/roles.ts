@@ -29,3 +29,19 @@ export async function creditProfile(admin: Admin, authUserId: string): Promise<C
 }
 
 export const hasAnyRole = (profile: CreditProfile, names: string[]) => profile.roles.some((r) => names.includes(r));
+
+// Extra roles a Super Admin may give on top of the main role (Credit Users screen).
+// For now only EDP: the EDP screens are the only ones that read extra roles.
+export const EXTRA_ROLE_NAMES = ["EDP"];
+
+// Turns the role names sent by the screen into role ids for employee_profile.extra_role_ids.
+// The main role is dropped (no need to give it twice). Returns an error text for an unknown role.
+export async function extraRoleIdsFor(admin: Admin, names: unknown, mainRoleId: number): Promise<number[] | string> {
+  const wanted = [...new Set((Array.isArray(names) ? names : []).map(String))];
+  const bad = wanted.find((n) => !EXTRA_ROLE_NAMES.includes(n));
+  if (bad) return `${bad} cannot be given as an extra role.`;
+  if (!wanted.length) return [];
+  const { data } = await admin.from("mst_role").select("role_id, role_name, is_active").in("role_name", wanted);
+  if ((data ?? []).length !== wanted.length || data!.some((r) => !r.is_active)) return "An extra role is inactive or invalid.";
+  return data!.map((r) => Number(r.role_id)).filter((id) => id !== Number(mainRoleId));
+}

@@ -44,7 +44,7 @@ serveWithCors(async (request) => {
   ] = await Promise.all([
     admin
       .from("employee_profile")
-      .select("employee_id, employee_code, employee_name, email, mobile_no, role_id, department_id, designation_id, branch_code, is_active")
+      .select("employee_id, employee_code, employee_name, email, mobile_no, role_id, extra_role_ids, department_id, designation_id, branch_code, is_active")
       .eq("is_active", true)
       .order("employee_id", { ascending: false }),
     admin
@@ -120,6 +120,8 @@ serveWithCors(async (request) => {
   const employees = (employeesResult.data ?? []).map((employee) => ({
     ...employee,
     role_name: roleNames.get(employee.role_id) ?? "—",
+    extra_role_names: ((employee.extra_role_ids as number[] | null) ?? [])
+      .map((id) => roleNames.get(Number(id)) ?? roleNames.get(id)).filter(Boolean),
     department_name: departmentNames.get(employee.department_id) ?? "—",
     designation_name: designationNames.get(employee.designation_id) ?? "—",
     branch_name: branchNames.get(employee.branch_code) ?? "—",

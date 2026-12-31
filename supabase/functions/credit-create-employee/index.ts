@@ -9,6 +9,7 @@ import { authenticatedUser, serveWithCors, adminClient, isActiveAdmin, json } fr
 import {
   type ApprovalRule, type NormalizedRule, checkRequesterSetup, normalizeRules, saveRequesterSetup,
 } from "../_shared/credit/employee.ts";
+import { extraRoleIdsFor } from "../_shared/credit/roles.ts";
 
 type CreateEmployeeBody = {
   email?: string;
@@ -21,6 +22,8 @@ type CreateEmployeeBody = {
   branchId?: string | null;
   approvalRules?: ApprovalRule[];
   sellingBranchIds?: number[];
+  // Extra roles on top of roleName, e.g. ["EDP"].
+  extraRoleNames?: string[];
 };
 
 serveWithCors(async (request) => {
@@ -50,6 +53,8 @@ serveWithCors(async (request) => {
   const { data: role } = await admin.from("mst_role")
     .select("role_id, is_active").eq("role_name", body.roleName).maybeSingle();
   if (!role?.is_active) return json({ error: "Selected role is inactive or invalid." }, 400);
+  const extraRoleIds = await extraRoleIdsFor(admin, body.extraRoleNames, role.role_id);
+  if (typeof extraRoleIds === "string") return json({ error: extraRoleIds }, 400);
 
   // If this email or employee code already belongs to a revoked employee,
   // that record is reused instead of inserting a duplicate.
@@ -110,6 +115,7 @@ serveWithCors(async (request) => {
     department_id: body.departmentId ?? null,
     designation_id: body.designationId ?? null,
     branch_code: body.branchId ?? null,
+    extra_role_ids: extraRoleIds,
     is_active: true,
   };
 

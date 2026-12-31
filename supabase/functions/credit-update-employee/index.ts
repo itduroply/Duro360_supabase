@@ -6,6 +6,7 @@
 
 import { authenticatedUser, serveWithCors, adminClient, isActiveAdmin, json } from "../_shared/credit/auth.ts";
 import { permanentApproverInUse } from "../_shared/credit/permanentApprovers.ts";
+import { extraRoleIdsFor } from "../_shared/credit/roles.ts";
 import {
   type ApprovalRule, type NormalizedRule, checkRequesterSetup, normalizeRules, restoreRequesterSetup,
   saveRequesterSetup, snapshotRequesterSetup,
@@ -22,6 +23,8 @@ type UpdateEmployeeBody = {
   branchId?: string | null;
   approvalRules?: ApprovalRule[];
   sellingBranchIds?: number[];
+  // Extra roles on top of roleName, e.g. ["EDP"]. Left out = keep what is there.
+  extraRoleNames?: string[];
 };
 
 serveWithCors(async (request) => {
@@ -57,6 +60,12 @@ serveWithCors(async (request) => {
   if (sameCode) return json({ error: `Employee ID ${code} is already assigned to ${sameCode.employee_name}.` }, 400);
 
   // Check everything before writing anything.
+  let extraRoleIds: number[] | undefined;
+  if (body.extraRoleNames !== undefined) {
+    const result = await extraRoleIdsFor(admin, body.extraRoleNames, role.role_id);
+    if (typeof result === "string") return json({ error: result }, 400);
+    extraRoleIds = result;
+  }
   let rules: NormalizedRule[] = [];
   if (body.roleName === "Requester") {
     try { rules = normalizeRules(body.approvalRules); } catch (error) {
@@ -83,6 +92,7 @@ serveWithCors(async (request) => {
     employee_code: code, employee_name: body.employeeName.trim(),
     mobile_no: body.mobileNo?.trim() || null, role_id: role.role_id,
     department_id: body.departmentId ?? null, designation_id: body.designationId ?? null, branch_code: body.branchId ?? null,
+    ...(extraRoleIds !== undefined ? { extra_role_ids: extraRoleIds } : {}),
   }).eq("employee_id", body.employeeId);
   if (profileError) return json({ error: profileError.message }, 400);
 
@@ -93,7 +103,7 @@ serveWithCors(async (request) => {
     await admin.from("employee_profile").update({
       employee_code: employee.employee_code, employee_name: employee.employee_name, mobile_no: employee.mobile_no,
       role_id: employee.role_id, department_id: employee.department_id, designation_id: employee.designation_id,
-      branch_code: employee.branch_code,
+      branch_code: employee.branch_code, extra_role_ids: employee.extra_role_ids ?? [],
     }).eq("employee_id", body.employeeId);
     return json({ error: setupError }, 400);
   }
